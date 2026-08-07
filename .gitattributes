@@ -1,0 +1,3 @@
+# 배치 파일은 반드시 CRLF 로 체크아웃되어야 한다. LF 만 있으면 goto/label 이 깨진다.
+*.bat text eol=crlf
+*.cmd text eol=crlf
