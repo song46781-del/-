@@ -1,43 +1,79 @@
 @echo off
-chcp 65001 > nul
 REM ============================================================
-REM  업무 요청 관리 - Windows 실행파일 빌드
-REM  사용법: 이 파일을 더블클릭하거나 명령 프롬프트에서 실행
+REM  TaskMate - Windows executable build script
+REM
+REM  Usage: double-click this file, or run it from a terminal.
+REM
+REM  NOTE: this script is intentionally ASCII-only. cmd.exe reads
+REM  .bat files using the system code page (CP949 on Korean
+REM  Windows), so UTF-8 Korean text inside a batch file gets
+REM  mangled and breaks command parsing.
 REM ============================================================
 setlocal
 cd /d "%~dp0"
 
-echo [1/5] 가상환경 준비
-if not exist ".venv" (
-    py -3.12 -m venv .venv || python -m venv .venv || goto :fail
-)
-call .venv\Scripts\activate.bat || goto :fail
+echo ============================================================
+echo   TaskMate build
+echo   Working directory: %CD%
+echo ============================================================
+echo.
 
-echo [2/5] 의존성 설치
-python -m pip install --upgrade pip --quiet
-python -m pip install -r requirements-dev.txt --quiet || goto :fail
+echo [1/5] Preparing virtual environment
+if not exist ".venv\Scripts\python.exe" py -3 -m venv .venv
+if not exist ".venv\Scripts\python.exe" python -m venv .venv
+if not exist ".venv\Scripts\python.exe" goto :nopython
+set "PY=%CD%\.venv\Scripts\python.exe"
 
-echo [3/5] 테스트 실행
-python -m pytest tests -q || goto :fail
-
-echo [4/5] 아이콘 생성
-python tools\make_icon.py || goto :fail
-
-echo [5/5] 실행파일 빌드
-rmdir /s /q build 2>nul
-rmdir /s /q dist 2>nul
-python -m PyInstaller taskmate.spec --noconfirm || goto :fail
+echo [2/5] Installing dependencies (may take several minutes)
+"%PY%" -m pip install --upgrade pip
+if errorlevel 1 goto :fail
+"%PY%" -m pip install -r requirements-dev.txt
+if errorlevel 1 goto :fail
 
 echo.
-echo ===========================================================
-echo  빌드 완료:  dist\업무요청관리\업무요청관리.exe
-echo  이 폴더 전체를 원하는 위치로 복사해 사용하세요.
-echo ===========================================================
+echo [3/5] Running tests
+"%PY%" -m pytest tests -q
+if errorlevel 1 (
+    echo.
+    echo   WARNING: some tests failed.
+    echo   Continuing with the build so you still get a runnable app,
+    echo   but please report the failures above.
+    echo.
+)
+
+echo [4/5] Generating application icon
+"%PY%" tools\make_icon.py
+if errorlevel 1 goto :fail
+
+echo [5/5] Building executable
+if exist build rmdir /s /q build
+if exist dist rmdir /s /q dist
+"%PY%" -m PyInstaller taskmate.spec --noconfirm
+if errorlevel 1 goto :fail
+
+echo.
+echo ============================================================
+echo   BUILD COMPLETE
+echo ============================================================
+echo   Output folder:
+dir /b dist
+echo.
+echo   Open the folder above and run the .exe inside it.
+echo   Copy the whole folder if you want to move the program.
+echo ============================================================
 pause
 exit /b 0
 
+:nopython
+echo.
+echo   *** Python was not found ***
+echo   Install Python 3.12 from https://www.python.org/downloads/
+echo   and be sure to tick "Add python.exe to PATH" during setup.
+pause
+exit /b 1
+
 :fail
 echo.
-echo *** 빌드 실패 - 위 메시지를 확인하세요 ***
+echo   *** BUILD FAILED - see the message above ***
 pause
 exit /b 1

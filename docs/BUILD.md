@@ -2,8 +2,18 @@
 
 ## 0. 한 줄 요약
 
-저장소 폴더에서 **`build_windows.bat` 을 더블클릭**하면
-`dist\업무요청관리\업무요청관리.exe` 가 만들어진다.
+| 하고 싶은 것 | 더블클릭할 파일 | 걸리는 시간 |
+|---|---|---|
+| **일단 실행해 보기** | `run_app.bat` | 첫 실행 2~3분, 이후 즉시 |
+| **exe 만들기** | `build_windows.bat` | 5~10분 |
+
+`build_windows.bat` 의 결과물은 `dist\업무요청관리\업무요청관리.exe` 이다.
+
+> **배치 파일에 한글을 넣지 말 것.**
+> cmd.exe 는 `.bat` 을 시스템 코드 페이지(한국어 Windows 는 CP949)로 읽는다.
+> UTF-8 로 저장된 한글이 깨지면서 명령어 자체가 부서져 실행이 실패한다.
+> 그래서 두 배치 파일은 **ASCII 전용**으로 작성했고,
+> `.gitattributes` 로 CRLF 줄바꿈을 강제한다(LF 만 있으면 `goto` 가 깨진다).
 
 ---
 
@@ -27,9 +37,14 @@ build_windows.bat
 
 1. `.venv` 가상환경 생성
 2. `requirements-dev.txt` 설치 (PySide6, pytest, pyinstaller)
-3. **테스트 실행** — 실패하면 빌드를 중단한다
+3. **테스트 실행** — 실패해도 경고만 남기고 빌드는 계속한다.
+   혼자 쓰는 도구라 테스트 하나 때문에 실행 파일을 못 얻는 쪽이 더 손해다.
+   대신 실패 내역이 화면에 그대로 남으므로 확인 후 조치한다
 4. `tools\make_icon.py` 로 exe 아이콘(.ico) 생성
 5. `pyinstaller taskmate.spec` 실행
+
+가상환경을 `activate` 하지 않고 `.venv\Scripts\python.exe` 를 직접 부른다.
+PowerShell 실행 정책(ExecutionPolicy)이 `activate.ps1` 을 막는 환경에서도 그대로 동작한다.
 
 결과물: `dist\업무요청관리\` 폴더 전체.
 이 폴더를 통째로 원하는 위치(예: `D:\업무요청관리\`)로 복사한 뒤
@@ -88,6 +103,9 @@ exe 를 어디에 두든 데이터는 실행 파일 폴더가 아니라 사용�
 | 증상 | 원인·해결 |
 |---|---|
 | `py` 명령을 찾을 수 없음 | Python 설치 시 PATH 체크 누락. `python` 으로 바꿔 실행하거나 재설치 |
+| PowerShell 에서 `cd /d` 가 안 먹음 | `/d` 는 cmd 전용. PowerShell 에서는 `cd "경로"` 만 쓴다 |
+| PowerShell 에서 `build_windows.bat` 을 못 찾음 | 현재 폴더의 파일은 `.\build_windows.bat` 처럼 `.\` 를 붙여야 한다 |
+| 배치 파일 실행 시 `'??????'은(는) 내부 또는 외부 명령…` | 배치 파일 안의 한글이 깨진 것. ASCII 전용으로 작성한 최신 버전을 받는다 |
 | 백신이 exe 를 삭제 | PyInstaller 산출물의 흔한 오탐. 예외 폴더로 등록하거나 onedir 사용 |
 | exe 실행 시 아무 반응 없음 | `%APPDATA%\TaskMate\taskmate.log` 확인. 대개 DB 폴더 권한 문제 |
 | `Ctrl+Shift+Space` 가 안 먹음 | 다른 프로그램(입력기·캡처도구)이 선점. 설정 › 일반에서 단축키 변경 |

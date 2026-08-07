@@ -15,12 +15,20 @@ Python 3.12 · PySide6 · SQLite · (선택) Notion API · PyInstaller
 
 ## 빠르게 시작하기
 
+Windows 에서는 저장소 폴더의 배치 파일을 더블클릭하면 된다.
+
+| 하고 싶은 것 | 더블클릭할 파일 |
+|---|---|
+| 일단 실행해 보기 | **`run_app.bat`** |
+| exe 만들기 | **`build_windows.bat`** → `dist\업무요청관리\업무요청관리.exe` |
+
+명령줄로 하려면:
+
 ```bat
 pip install -r requirements.txt
 python run.py
 ```
 
-Windows 실행파일(.exe) 만들기 → **`build_windows.bat` 더블클릭**
 자세한 내용은 [docs/BUILD.md](docs/BUILD.md).
 
 ## 이 프로그램의 세 가지 원칙
