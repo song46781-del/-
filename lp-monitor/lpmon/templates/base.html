@@ -53,7 +53,10 @@ button.ghost{background:transparent;color:var(--accent)}
     <a href="/">공고</a><a href="/alerts">알림</a><a href="/applied">지원한 건</a>
     <a href="/profile">맞춤 설정</a><a href="/settings">설정</a><a href="/program-new">+ 이메일 공고 등록</a>
   </nav>
-  <span class="me">접속 IP {{ client_ip }} · 다음 확인 {{ health.next_run[5:16].replace('T',' ') }} · AI 추출 {{ '켜짐' if ai_on else '꺼짐' }}</span>
+  <span class="me">{{ node_name }}({{ node_role }})
+    {% if peer.enabled %} · <a href="{{ peer.url }}" target="_blank" rel="noopener" title="다른 PC 대시보드 열기">{{ peer.name }}</a>
+      {% if peer.online %}켜짐(동기화 {{ peer.last_ok[11:16] }}){% else %}<span class="need">연결 안 됨</span>{% endif %}{% endif %}
+    · 접속 IP {{ client_ip }} · 다음 확인 {{ health.next_run[5:16].replace('T',' ') }} · AI {{ '켜짐' if ai_on else '꺼짐' }}</span>
 </header>
 <main>
 {% for i in health.issues %}

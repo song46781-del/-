@@ -147,7 +147,7 @@ class Collector:
             if row["title"] != item.title:
                 self.change(row["program_id"], row["id"], "제목", row["title"], item.title)
                 with self.db.tx() as c:
-                    c.execute("UPDATE posts SET title=? WHERE id=?", (item.title, row["id"]))
+                    c.execute("UPDATE posts SET title=?, modified_at=? WHERE id=?", (item.title, now_iso(), row["id"]))
                 if row["kind"] != K_UNRELATED:
                     self.alert(row["program_id"], row["id"], "변경", f"제목 변경: {row['title']} → {item.title}")
             return
@@ -163,10 +163,10 @@ class Collector:
             cur = c.execute(
                 "INSERT INTO posts(source_id, ext_id, title, url, post_params, posted_date, category_raw, list_status, "
                 "institution, kind, stage, asset_tags, review_reasons, program_id, link_confidence, detail_status, "
-                "first_seen_at, last_seen_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "first_seen_at, last_seen_at, modified_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (src.id, item.ext_id, item.title, item.url, jd(item.post_params) if item.post_params else None,
                  item.posted_date, item.category_raw, item.list_status, cls.institution, cls.kind, cls.stage,
-                 jd(cls.asset_tags), jd(cls.review_reasons), program_id, conf, detail_status, now_iso(), now_iso()))
+                 jd(cls.asset_tags), jd(cls.review_reasons), program_id, conf, detail_status, now_iso(), now_iso(), now_iso()))
             post_id = cur.lastrowid
         self.stats["new_posts"] += 1
         if baseline:
@@ -204,14 +204,14 @@ class Collector:
         year = int(post["posted_date"][:4]) if post["posted_date"] else self.today.year
         ex = extract(text, year)
         with self.db.tx() as c:
-            c.execute("UPDATE posts SET detail_text=?, attachments=?, content_hash=?, detail_status='done' WHERE id=?",
-                      (text, jd(attachments), h, post["id"]))
+            c.execute("UPDATE posts SET detail_text=?, attachments=?, content_hash=?, detail_status='done', modified_at=? "
+                      "WHERE id=?", (text, jd(attachments), h, now_iso(), post["id"]))
         if recheck:
             self.change(post["program_id"], post["id"], "본문", "이전 본문", "본문 또는 첨부파일이 바뀜")
             self.alert(post["program_id"], post["id"], "정정·변경",
                        f"본문·첨부 변경 감지: {post['title']} — 원문 확인 필요")
             with self.db.tx() as c:
-                c.execute("UPDATE posts SET ai_status=NULL WHERE id=?", (post["id"],))
+                c.execute("UPDATE posts SET ai_status=NULL, modified_at=? WHERE id=?", (now_iso(), post["id"]))
         self.merge_fields(post, {
             "deadline": ex.deadline, "deadline_quote": ex.deadline_quote, "event_at": ex.event_at,
             "event_apply_deadline": ex.event_apply_deadline, "event_quote": ex.event_quote,
@@ -281,7 +281,7 @@ class Collector:
                 text, att = self.fetch_detail(src, post)
             except FetchError as e:
                 with self.db.tx() as c:
-                    c.execute("UPDATE posts SET detail_status=? WHERE id=?", (f"error:{e}"[:120], post["id"]))
+                    c.execute("UPDATE posts SET detail_status=?, modified_at=? WHERE id=?", (f"error:{e}"[:120], now_iso(), post["id"]))
                 continue
             self.apply_detail(post, text, att, baseline)
 
@@ -319,7 +319,7 @@ class Collector:
             self.stats["ai_calls"] += 1
             self.db.set_setting(key, str(used))
             with self.db.tx() as c:
-                c.execute("UPDATE posts SET ai_status=? WHERE id=?", (status, post["id"]))
+                c.execute("UPDATE posts SET ai_status=?, modified_at=? WHERE id=?", (status, now_iso(), post["id"]))
             if not data:
                 continue
             reqs = [f"{r.get('item')} — “{r.get('quote')}”" for r in data.get("requirements") or []]

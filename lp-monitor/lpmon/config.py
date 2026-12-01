@@ -61,6 +61,12 @@ class Settings:
     ai_model: str = field(default_factory=lambda: os.environ.get("LPMON_AI_MODEL", "claude-opus-5-5"))
     ai_effort: str = field(default_factory=lambda: os.environ.get("LPMON_AI_EFFORT", "low"))
     ai_daily_limit: int = field(default_factory=lambda: int(os.environ.get("LPMON_AI_DAILY_LIMIT", "30")))
+    # PC 2대 운영: 둘 중 하나만 켜져 있어도 동작. 두 PC의 토큰은 같아야 한다.
+    node_name: str = field(default_factory=lambda: os.environ.get("LPMON_NODE_NAME", "이 PC"))
+    node_role: str = field(default_factory=lambda: os.environ.get("LPMON_NODE_ROLE", "primary").strip().lower())
+    peer_url: str = field(default_factory=lambda: os.environ.get("LPMON_PEER_URL", "").strip().rstrip("/"))
+    peer_token: str = field(default_factory=lambda: os.environ.get("LPMON_PEER_TOKEN", "").strip())
+    sync_interval: int = field(default_factory=lambda: int(os.environ.get("LPMON_SYNC_INTERVAL", "180")))
 
 
 settings = Settings()
