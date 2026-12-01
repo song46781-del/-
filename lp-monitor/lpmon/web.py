@@ -19,11 +19,11 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import ai_extract
+from . import ai_extract, sync
 from .classify import (FIRST_NOTICE_KINDS, K_CHANGE, K_EVENT, K_INVEST, K_PROGRESS, K_RECRUIT, K_REVIEW, K_UNRELATED,
                        KINDS, STAGES, ASSET_RULES, normalize_institution)
 from .config import KST, settings
-from .db import DB, jd, jl, now_iso
+from .db import DB, jd, jl, new_uid, now_iso
 from .match import LEVEL_ORDER, LEVELS, assess
 from .schedule import Scheduler, health
 from .sources import SOURCE_MAP, SOURCES
@@ -47,6 +47,7 @@ TABS = {
 
 _db: DB | None = None
 _scheduler: Scheduler | None = None
+_syncer: sync.SyncThread | None = None
 
 
 def get_db() -> DB:
@@ -58,14 +59,19 @@ def get_db() -> DB:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _scheduler
+    global _scheduler, _syncer
     db = get_db()
+    if sync.enabled():
+        _syncer = sync.SyncThread(db)  # 켜지자마자 다른 PC의 변경분을 먼저 받아 온다
+        _syncer.start()
     if settings.scheduler_enabled:
         _scheduler = Scheduler(db)
         _scheduler.start()
     yield
     if _scheduler:
         _scheduler.stop()
+    if _syncer:
+        _syncer.stop()
 
 
 app = FastAPI(title="LP 공고 알림", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -98,9 +104,15 @@ def client_ip(request: Request) -> str:
 
 
 def ip_allowed(ip: str) -> bool:
-    entries = [r["ip"] for r in get_db().q("SELECT ip FROM allowed_ips")]
+    entries = [r["ip"] for r in get_db().q("SELECT ip FROM allowed_ips WHERE deleted=0")]
     if settings.allow_localhost:
         entries += ["127.0.0.1/32", "::1/128"]
+    host = sync.peer_host()
+    if host:
+        try:
+            entries.append(str(ipaddress.ip_address(host)))  # 다른 PC(주소가 IP로 적힌 경우)는 자동 허용
+        except ValueError:
+            pass
     return _in_list(ip, entries)
 
 
@@ -126,6 +138,9 @@ def render(request: Request, name: str, **ctx) -> HTMLResponse:
     ctx["request"] = request
     ctx["client_ip"] = getattr(request.state, "client_ip", "")
     ctx["ai_on"] = ai_extract.available()
+    ctx["peer"] = sync.peer_status(db)
+    ctx["node_name"] = settings.node_name
+    ctx["node_role"] = "주 PC" if settings.node_role != "secondary" else "보조 PC"
     return TEMPLATES.TemplateResponse(request, name, ctx)
 
 
@@ -137,7 +152,7 @@ def back(url: str) -> RedirectResponse:
 def _program_dicts(where: str = "1=1", params: tuple = ()) -> list[dict]:
     db = get_db()
     profile = db.get_profile()
-    past = [dict(r) for r in db.q("SELECT * FROM past_applications")]
+    past = [dict(r) for r in db.q("SELECT * FROM past_applications WHERE deleted=0")]
     rows = [dict(r) for r in db.q(f"SELECT * FROM programs WHERE {where}", params)]
     if not rows:
         return []
@@ -256,7 +271,7 @@ def program(request: Request, pid: int):
 def program_apply(pid: int, applied: str = Form(""), alert_stages: list[str] = Form([]), our_status: str = Form(""),
                   decline_reason: str = Form(""), memo: str = Form("")):
     with get_db().tx() as c:
-        c.execute("UPDATE programs SET applied=?, alert_stages=?, our_status=?, decline_reason=?, memo=?, updated_at=? "
+        c.execute("UPDATE programs SET applied=?, alert_stages=?, our_status=?, decline_reason=?, memo=?, user_updated_at=? "
                   "WHERE id=?", (1 if applied else 0, jd([s for s in alert_stages if s in STAGES]), our_status or None,
                                  decline_reason or None, memo or None, now_iso(), pid))
     return back(f"/program/{pid}")
@@ -295,12 +310,12 @@ def program_new(institution: str = Form(...), title: str = Form(...), kind: str 
     with db.tx() as c:
         cur = c.execute(
             "INSERT INTO programs(institution, program_key, title, kind, asset_tags, deadline, event_at, scale_text, "
-            "requirements, first_posted, created_at, updated_at, memo) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "requirements, first_posted, created_at, updated_at, memo, user_updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (inst, f"manual:{now_iso()}:{title.strip()}", title.strip(), kind if kind in KINDS else K_RECRUIT,
              jd([t for t in asset_tags if t in ASSET_TAGS]), deadline.replace("T", " ") or None,
              event_at.replace("T", " ") or None, scale_text or None, jd(reqs),
              datetime.now(KST).date().isoformat(), now_iso(), now_iso(),
-             (f"[수동 등록·{received_via}] " + memo).strip()))
+             (f"[수동 등록·{received_via}] " + memo).strip(), now_iso()))
         pid = cur.lastrowid
         c.execute("INSERT INTO alerts(created_at, program_id, alert_type, message) VALUES (?,?,?,?)",
                   (now_iso(), pid, "신규 공고", f"[{inst}] {title.strip()} (수동 등록·{received_via})"))
@@ -311,7 +326,7 @@ def program_new(institution: str = Form(...), title: str = Form(...), kind: str 
 @app.get("/profile", response_class=HTMLResponse)
 def profile_page(request: Request, msg: str = ""):
     db = get_db()
-    past = [dict(r) for r in db.q("SELECT * FROM past_applications ORDER BY year DESC, id DESC")]
+    past = [dict(r) for r in db.q("SELECT * FROM past_applications WHERE deleted=0 ORDER BY year DESC, id DESC")]
     return render(request, "profile.html", profile=db.get_profile(), past=past, msg=msg)
 
 
@@ -343,10 +358,10 @@ def past_add(year: str = Form(""), lp_institution: str = Form(...), program_name
              stage_reached: str = Form(""), result: str = Form(""), memo: str = Form("")):
     with get_db().tx() as c:
         c.execute("INSERT INTO past_applications(year, lp_institution, program_name, asset_class, fund_size_eok, "
-                  "requested_eok, stage_reached, result, memo, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  "requested_eok, stage_reached, result, memo, created_at, uid, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                   (year.strip(), normalize_institution(lp_institution.strip()), program_name.strip(), asset_class,
                    _num_or_none(fund_size_eok), _num_or_none(requested_eok), stage_reached.strip(), result.strip(),
-                   memo.strip(), now_iso()))
+                   memo.strip(), now_iso(), new_uid(), now_iso()))
     return back("/profile?msg=추가했습니다")
 
 
@@ -361,9 +376,9 @@ def past_paste(text: str = Form("")):
                 continue
             cols += [""] * (9 - len(cols))
             c.execute("INSERT INTO past_applications(year, lp_institution, program_name, asset_class, fund_size_eok, "
-                      "requested_eok, stage_reached, result, memo, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                      "requested_eok, stage_reached, result, memo, created_at, uid, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                       (cols[0], normalize_institution(cols[1]), cols[2], cols[3], _num_or_none(cols[4]),
-                       _num_or_none(cols[5]), cols[6], cols[7], cols[8], now_iso()))
+                       _num_or_none(cols[5]), cols[6], cols[7], cols[8], now_iso(), new_uid(), now_iso()))
             n += 1
     return back(f"/profile?msg={n}건을 추가했습니다")
 
@@ -371,7 +386,7 @@ def past_paste(text: str = Form("")):
 @app.post("/profile/past/{rid}/delete")
 def past_delete(rid: int):
     with get_db().tx() as c:
-        c.execute("DELETE FROM past_applications WHERE id=?", (rid,))
+        c.execute("UPDATE past_applications SET deleted=1, updated_at=? WHERE id=?", (now_iso(), rid))
     return back("/profile?msg=삭제했습니다")
 
 
@@ -379,16 +394,17 @@ def past_delete(rid: int):
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, msg: str = ""):
     db = get_db()
-    ips = [dict(r) for r in db.q("SELECT * FROM allowed_ips ORDER BY id")]
+    ips = [dict(r) for r in db.q("SELECT * FROM allowed_ips WHERE deleted=0 ORDER BY id")]
     status = {r["source_id"]: dict(r) for r in db.q("SELECT * FROM source_status")}
     srcs = []
     for s in SOURCES:
         st = status.get(s.id, {"enabled": 1 if s.enabled_default else 0})
         srcs.append({"src": s, "st": st})
-    hols = [dict(r) for r in db.q("SELECT * FROM holidays ORDER BY day")]
+    hols = [dict(r) for r in db.q("SELECT * FROM holidays WHERE deleted=0 ORDER BY day")]
     runs = [dict(r) for r in db.q("SELECT * FROM run_log ORDER BY id DESC LIMIT 15")]
     return render(request, "settings.html", ips=ips, srcs=srcs, hols=hols, runs=runs, msg=msg,
-                  export_on=db.get_setting("export_enabled", "0") == "1", run_times=settings.run_times)
+                  export_on=db.get_setting("export_enabled", "0") == "1", run_times=settings.run_times,
+                  sync_interval=settings.sync_interval)
 
 
 @app.post("/settings/ip/add")
@@ -399,21 +415,23 @@ def ip_add(request: Request, ip: str = Form(...), label: str = Form("")):
     except ValueError:
         return back("/settings?msg=IP 형식이 올바르지 않습니다")
     with get_db().tx() as c:
-        c.execute("INSERT OR IGNORE INTO allowed_ips(ip, label, added_at) VALUES (?,?,?)", (ip, label.strip(), now_iso()))
+        c.execute("INSERT INTO allowed_ips(ip, label, added_at, updated_at, deleted) VALUES (?,?,?,?,0) "
+                  "ON CONFLICT(ip) DO UPDATE SET label=excluded.label, updated_at=excluded.updated_at, deleted=0",
+                  (ip, label.strip(), now_iso(), now_iso()))
     return back("/settings?msg=허용 IP를 추가했습니다")
 
 
 @app.post("/settings/ip/{rid}/delete")
 def ip_delete(request: Request, rid: int):
     db = get_db()
-    row = db.one("SELECT ip FROM allowed_ips WHERE id=?", (rid,))
-    rest = [r["ip"] for r in db.q("SELECT ip FROM allowed_ips WHERE id!=?", (rid,))]
+    row = db.one("SELECT ip FROM allowed_ips WHERE id=? AND deleted=0", (rid,))
+    rest = [r["ip"] for r in db.q("SELECT ip FROM allowed_ips WHERE id!=? AND deleted=0", (rid,))]
     me = getattr(request.state, "client_ip", "")
     local_ok = settings.allow_localhost and _in_list(me, ["127.0.0.1/32", "::1/128"])
     if row and not _in_list(me, rest) and not local_ok:
         return back("/settings?msg=지금 접속한 IP를 막게 되어 삭제하지 않았습니다. 다른 허용 IP를 먼저 추가하세요")
     with db.tx() as c:
-        c.execute("DELETE FROM allowed_ips WHERE id=?", (rid,))
+        c.execute("UPDATE allowed_ips SET deleted=1, updated_at=? WHERE id=?", (now_iso(), rid))
     return back("/settings?msg=삭제했습니다")
 
 
@@ -436,14 +454,16 @@ def holiday_add(day: str = Form(...), name: str = Form("")):
     except ValueError:
         return back("/settings?msg=날짜 형식(YYYY-MM-DD)을 확인하세요")
     with get_db().tx() as c:
-        c.execute("INSERT OR REPLACE INTO holidays(day, name) VALUES (?, ?)", (day, name.strip()))
+        c.execute("INSERT INTO holidays(day, name, updated_at, deleted) VALUES (?, ?, ?, 0) "
+                  "ON CONFLICT(day) DO UPDATE SET name=excluded.name, updated_at=excluded.updated_at, deleted=0",
+                  (day, name.strip(), now_iso()))
     return back("/settings?msg=휴무일을 추가했습니다")
 
 
 @app.post("/settings/holiday/{day}/delete")
 def holiday_delete(day: str):
     with get_db().tx() as c:
-        c.execute("DELETE FROM holidays WHERE day=?", (day,))
+        c.execute("UPDATE holidays SET deleted=1, updated_at=? WHERE day=?", (now_iso(), day))
     return back("/settings?msg=삭제했습니다")
 
 
@@ -484,3 +504,24 @@ def export_csv():
 @app.get("/health")
 def health_json():
     return JSONResponse(health(get_db()))
+
+
+# ---------------- PC 2대 동기화 ----------------
+@app.post("/settings/sync-now")
+def sync_now():
+    res = sync.pull(get_db())
+    return back("/settings?msg=" + ("동기화했습니다" if res is not None else "다른 PC에 연결하지 못했습니다(꺼져 있거나 주소·토큰 확인)"))
+
+
+@app.get("/peer/ping")
+def peer_ping(request: Request):
+    if not sync.token_ok(request.headers.get(sync.TOKEN_HEADER)):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    return JSONResponse(sync.ping_info(get_db()))
+
+
+@app.get("/peer/export")
+def peer_export(request: Request, since: str = ""):
+    if not sync.token_ok(request.headers.get(sync.TOKEN_HEADER)):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    return JSONResponse(sync.export(get_db(), since or None))

@@ -169,8 +169,28 @@ DEFAULT_HOLIDAYS = {
 }
 
 
+# PC 2대 동기화용 컬럼. 기존 DB에도 실행 시 자동으로 추가된다.
+MIGRATIONS: list[tuple[str, str, str]] = [
+    ("posts", "modified_at", "TEXT"),
+    ("programs", "user_updated_at", "TEXT"),
+    ("past_applications", "uid", "TEXT"),
+    ("past_applications", "updated_at", "TEXT"),
+    ("past_applications", "deleted", "INTEGER NOT NULL DEFAULT 0"),
+    ("allowed_ips", "updated_at", "TEXT"),
+    ("allowed_ips", "deleted", "INTEGER NOT NULL DEFAULT 0"),
+    ("holidays", "updated_at", "TEXT"),
+    ("holidays", "deleted", "INTEGER NOT NULL DEFAULT 0"),
+]
+SEED_TIME = "2000-01-01T00:00:00+09:00"  # 초기값은 아주 오래된 시각 → 사람이 고친 값이 동기화에서 항상 이긴다
+
+
 def now_iso() -> str:
     return datetime.now(KST).isoformat(timespec="seconds")
+
+
+def new_uid() -> str:
+    import uuid
+    return uuid.uuid4().hex
 
 
 def _connect(path: Path) -> sqlite3.Connection:
@@ -189,16 +209,36 @@ class DB:
         with _lock:
             self.conn.executescript(SCHEMA)
             self.conn.commit()
+        self._migrate()
         self._seed()
+
+    def _migrate(self) -> None:
+        with self.tx() as c:
+            for table, col, ddl in MIGRATIONS:
+                cols = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+                if col not in cols:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
+            for r in c.execute("SELECT id, created_at FROM past_applications WHERE uid IS NULL").fetchall():
+                c.execute("UPDATE past_applications SET uid=?, updated_at=COALESCE(updated_at, ?) WHERE id=?",
+                          (new_uid(), r["created_at"], r["id"]))
+            c.execute("UPDATE allowed_ips SET updated_at=added_at WHERE updated_at IS NULL")
+            c.execute("UPDATE holidays SET updated_at=? WHERE updated_at IS NULL", (SEED_TIME,))
+            c.execute("UPDATE posts SET modified_at=last_seen_at WHERE modified_at IS NULL")
+            c.execute("UPDATE programs SET user_updated_at=updated_at WHERE user_updated_at IS NULL "
+                      "AND (applied=1 OR our_status IS NOT NULL OR memo IS NOT NULL OR decline_reason IS NOT NULL)")
+            c.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_past_uid ON past_applications(uid)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_posts_modified ON posts(modified_at)")
+            c.execute("CREATE INDEX IF NOT EXISTS idx_programs_updated ON programs(updated_at)")
 
     def _seed(self) -> None:
         with self.tx() as c:
             if c.execute("SELECT COUNT(*) FROM holidays").fetchone()[0] == 0:
-                c.executemany("INSERT INTO holidays(day, name) VALUES (?, ?)", DEFAULT_HOLIDAYS.items())
+                c.executemany("INSERT INTO holidays(day, name, updated_at) VALUES (?, ?, ?)",
+                              [(d, n, SEED_TIME) for d, n in DEFAULT_HOLIDAYS.items()])
             if c.execute("SELECT COUNT(*) FROM allowed_ips").fetchone()[0] == 0:
                 for ip in settings.bootstrap_allowed_ips:
-                    c.execute("INSERT OR IGNORE INTO allowed_ips(ip, label, added_at) VALUES (?, ?, ?)",
-                              (ip, "초기 설정", now_iso()))
+                    c.execute("INSERT OR IGNORE INTO allowed_ips(ip, label, added_at, updated_at) VALUES (?, ?, ?, ?)",
+                              (ip, "초기 설정", now_iso(), now_iso()))
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
@@ -233,13 +273,14 @@ class DB:
         row = self.one("SELECT data FROM profile WHERE id=1")
         return json.loads(row["data"]) if row else {}
 
-    def save_profile(self, data: dict[str, Any]) -> None:
+    def save_profile(self, data: dict[str, Any], updated_at: str | None = None) -> None:
+        data = {**data, "_updated_at": updated_at or now_iso()}
         with self.tx() as c:
             c.execute("INSERT INTO profile(id, data) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
                       (json.dumps(data, ensure_ascii=False),))
 
     def holidays(self) -> set[str]:
-        return {r["day"] for r in self.q("SELECT day FROM holidays")}
+        return {r["day"] for r in self.q("SELECT day FROM holidays WHERE deleted=0")}
 
 
 def jl(value: str | None) -> Any:

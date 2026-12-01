@@ -37,6 +37,18 @@
 </div>
 </div>
 
+<div class="card">
+  <b>PC 2대 동기화</b>
+  {% if peer.enabled %}
+  <p class="small" style="margin:6px 0">이 PC: <b>{{ node_name }}</b>({{ node_role }}) · 다른 PC: <a href="{{ peer.url }}" target="_blank" rel="noopener">{{ peer.name }} ({{ peer.url }})</a> —
+    {% if peer.online %}켜짐, 마지막 동기화 {{ (peer.last_ok or '')[:16].replace('T',' ') }}{% else %}<span class="need">연결 안 됨{% if peer.last_error %}: {{ peer.last_error }}{% endif %}</span>{% endif %}</p>
+  <p class="small muted" style="margin:0 0 6px">두 PC는 {{ (sync_interval // 60) }}분마다 서로의 변경분(공고·알림·지원함·메모·맞춤 설정·허용 IP·휴무일)을 가져옵니다. 둘 다 켜져 있으면 주 PC만 수집하고, 주 PC가 꺼져 있으면 보조 PC가 수집합니다.</p>
+  <form method="post" action="/settings/sync-now"><button class="ghost" type="submit">지금 동기화</button></form>
+  {% else %}
+  <p class="small muted">사용 안 함. 후임 PC와 나눠 쓰려면 두 PC의 <code>.env</code>에 <code>LPMON_PEER_URL</code>(상대 PC 주소)과 같은 <code>LPMON_PEER_TOKEN</code>을 넣고 재시작하세요(README 참고).</p>
+  {% endif %}
+</div>
+
 <div class="grid2">
 <div class="card">
   <b>휴무일</b> <span class="small muted">이 날은 수집하지 않습니다. 초기값은 2026~2027 공휴일이며 정부 발표·회사 휴무와 다르면 고치세요.</span>
