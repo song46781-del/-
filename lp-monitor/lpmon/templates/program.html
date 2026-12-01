@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import level_badge, deadline_cell, origin_link %}
+{% block title %}{{ p.title }} · LP 공고 알림{% endblock %}
+{% block body %}
+<p class="small"><a href="/">← 공고 목록</a></p>
+<h2 style="margin:4px 0 2px">{{ p.title }}</h2>
+<p class="muted" style="margin:0 0 12px">{{ p.institution }} · {{ p.kind }} {% for t in p.asset_tags %}<span class="tag">{{ t }}</span>{% endfor %}</p>
+
+<div class="grid2">
+<div class="card">
+  <b>공고 정보</b>
+  <div class="kv" style="margin-top:8px">
+    <div>게시일</div><div>{{ p.first_posted or '-' }}</div>
+    <div>접수 마감</div><div>{{ deadline_cell(p) }}{% if p.deadline_quote %}<div class="small muted">근거: “{{ p.deadline_quote }}”</div>{% endif %}</div>
+    <div>설명회</div><div>{% if p.event_at %}{{ p.event_at }}{% if p.event_apply_deadline %} · 신청 마감 {{ p.event_apply_deadline }}{% endif %}{% if p.event_quote %}<div class="small muted">근거: “{{ p.event_quote }}”</div>{% endif %}{% else %}<span class="muted">본문에 없음(첨부 확인)</span>{% endif %}</div>
+    <div>위탁·출자 규모</div><div>{{ p.scale_text or '' }}{% if not p.scale_text %}<span class="need">원문 확인 필요</span>{% endif %}</div>
+    <div>선정 수</div><div>{{ p.slots_text or '' }}{% if not p.slots_text %}<span class="need">원문 확인 필요</span>{% endif %}</div>
+    <div>핵심 지원 요건</div><div>{% if p.requirements %}<ul style="margin:0;padding-left:18px">{% for r in p.requirements %}<li>{{ r }}</li>{% endfor %}</ul>{% else %}<span class="need">원문 확인 필요</span>{% endif %}
+      {% if p.attachment_only %}<div class="small muted">본문에는 '첨부 참조'만 있고 세부 조건은 첨부파일(PDF·HWP)에 있습니다. 첨부는 자동으로 내려받지 않습니다.</div>{% endif %}</div>
+    {% if p.memo %}<div>메모</div><div>{{ p.memo }}</div>{% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <b>적합도</b> {{ level_badge(p.level) }}
+  <ul class="small" style="margin:6px 0 0 18px;padding:0">{% for r in p.level_reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+  <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+  <b>우리 회사 진행</b>
+  <form method="post" action="/program/{{ p.id }}/apply" style="margin-top:8px">
+    <label><input type="checkbox" name="applied" value="1" {{ 'checked' if p.applied }}> 지원함 — 이후 진행 단계를 알림으로 받기</label>
+    <div class="small" style="margin:8px 0 4px">알림 받을 단계 (아무것도 고르지 않으면 모든 단계)</div>
+    <div class="small">{% for s in STAGES %}<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" name="alert_stages" value="{{ s }}" {{ 'checked' if s in p.alert_stages }}> {{ s }}</label>{% endfor %}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      <select name="our_status"><option value="">진행 상태</option>{% for s in OUR_STATUSES %}<option {{ 'selected' if s == p.our_status }}>{{ s }}</option>{% endfor %}</select>
+      <input name="decline_reason" value="{{ p.decline_reason or '' }}" placeholder="미지원·불가 사유" style="flex:1;min-width:180px">
+    </div>
+    <textarea name="memo" rows="2" style="width:100%;margin-top:8px" placeholder="메모">{{ p.memo or '' }}</textarea>
+    <button type="submit" style="margin-top:6px">저장</button>
+  </form>
+</div>
+</div>
+
+<div class="card scroll">
+  <b>진행 단계·원문</b> <span class="small muted">같은 사업으로 묶인 게시물(금투협·기관 홈페이지 중복 포함)</span>
+  <table style="margin-top:6px">
+    <tr><th>게시일</th><th>단계</th><th>게시판</th><th>제목</th><th>원문</th></tr>
+    {% for post in p.posts %}
+    <tr><td class="nowrap small">{{ post.posted_date or '' }}</td><td class="small nowrap">{{ post.stage or '' }}</td>
+      <td class="small">{{ source_label(post.source_id) }}{% if post.link_confidence == '추정' %} <span class="badge">묶음 추정</span>{% endif %}</td>
+      <td>{{ post.title }}</td><td class="nowrap">{{ origin_link(post, '원문 열기') }}</td></tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">수동 등록한 공고입니다(공개 게시판 원문 없음).</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="grid2">
+<div class="card">
+  <b>변경 이력</b>
+  <table class="small">{% for c in changes %}<tr><td class="nowrap muted">{{ c.changed_at[:16].replace('T',' ') }}</td><td>{{ c.field }}</td><td>{{ c.old_value or '' }} → {{ c.new_value or '' }}</td></tr>{% else %}<tr><td class="muted">변경 없음</td></tr>{% endfor %}</table>
+</div>
+<div class="card">
+  <b>이 공고의 알림</b>
+  <table class="small">{% for a in alerts %}<tr><td class="nowrap muted">{{ a.created_at[:16].replace('T',' ') }}</td><td><span class="badge">{{ a.alert_type }}</span></td><td>{{ a.message }}</td></tr>{% else %}<tr><td class="muted">없음</td></tr>{% endfor %}</table>
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}LP 공고 알림{% endblock %}</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--muted:#667085;--line:#e3e6eb;--accent:#2457c5;
+--fit:#137a3f;--fit-bg:#e5f5ec;--partial:#8a5a00;--partial-bg:#fdf3dc;--check:#4b5563;--check-bg:#eceff3;
+--fail:#b42318;--fail-bg:#fde8e6;--warn-bg:#fff4e5;--err-bg:#fde8e6}
+@media (prefers-color-scheme: dark){:root{--bg:#14171c;--card:#1c2027;--ink:#e6e9ee;--muted:#9aa4b2;--line:#2c323c;
+--accent:#7aa2ff;--fit:#6ee7a0;--fit-bg:#163323;--partial:#f5c060;--partial-bg:#3a2e12;--check:#c3cad5;--check-bg:#2a3039;
+--fail:#ff8a80;--fail-bg:#3d1d1b;--warn-bg:#3a2e12;--err-bg:#3d1d1b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header b{font-size:15px} header nav{display:flex;gap:14px;flex-wrap:wrap}
+header .me{margin-left:auto;color:var(--muted);font-size:12px}
+main{max-width:1280px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-bottom:14px}
+.banner{border-radius:8px;padding:10px 14px;margin-bottom:12px}
+.banner.warn{background:var(--warn-bg)} .banner.err{background:var(--err-bg)}
+table{width:100%;border-collapse:collapse} th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tabs a{padding:5px 10px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--ink)}
+.tabs a.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;white-space:nowrap;border:1px solid var(--line)}
+.lv-fit{background:var(--fit-bg);color:var(--fit);border-color:transparent}
+.lv-partial{background:var(--partial-bg);color:var(--partial);border-color:transparent}
+.lv-check{background:var(--check-bg);color:var(--check);border-color:transparent}
+.lv-fail{background:var(--fail-bg);color:var(--fail);border-color:transparent}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:4px;background:var(--check-bg);color:var(--check);margin:1px}
+.muted{color:var(--muted)} .small{font-size:12px} .nowrap{white-space:nowrap}
+.need{color:var(--fail);font-size:12px}
+.dday{font-weight:600} .dday.soon{color:var(--fail)}
+form.inline{display:inline}
+input,select,textarea{font:inherit;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{font:inherit;padding:5px 12px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--accent)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.new{background:var(--warn-bg)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px} @media(max-width:860px){.grid2{grid-template-columns:1fr}}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:4px 12px} .kv div:nth-child(odd){color:var(--muted)}
+.scroll{overflow-x:auto}
+</style>
+</head>
+<body>
+<header>
+  <b>LP 공고 알림</b>
+  <nav>
+    <a href="/">공고</a><a href="/alerts">알림</a><a href="/applied">지원한 건</a>
+    <a href="/profile">맞춤 설정</a><a href="/settings">설정</a><a href="/program-new">+ 이메일 공고 등록</a>
+  </nav>
+  <span class="me">접속 IP {{ client_ip }} · 다음 확인 {{ health.next_run[5:16].replace('T',' ') }} · AI 추출 {{ '켜짐' if ai_on else '꺼짐' }}</span>
+</header>
+<main>
+{% for i in health.issues %}
+  <div class="banner {{ 'err' if i.startswith('[장애]') else 'warn' }}">{{ i }}</div>
+{% endfor %}
+{% block body %}{% endblock %}
+</main>
+<script>
+// 브라우저별 '마지막 확인 시각'(편의 기능). 저장이 안 되는 환경에서도 화면은 그대로 동작.
+function lastSeen(){try{return localStorage.getItem('lpmon_seen')||''}catch(e){return ''}}
+function markSeen(){try{localStorage.setItem('lpmon_seen',new Date().toISOString().slice(0,19))}catch(e){} document.querySelectorAll('.new').forEach(e=>e.classList.remove('new'));}
+document.addEventListener('DOMContentLoaded',()=>{const s=lastSeen();document.querySelectorAll('[data-created]').forEach(el=>{if(!s||el.dataset.created.slice(0,19)>s)el.classList.add('new')});});
+</script>
+</body>
+</html>

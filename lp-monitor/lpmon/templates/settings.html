@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}설정 · LP 공고 알림{% endblock %}
+{% block body %}
+{% if msg %}<div class="banner warn">{{ msg }}</div>{% endif %}
+<div class="grid2">
+<div class="card">
+  <b>접속 허용 IP</b> <span class="small muted">여기 있는 IP(또는 대역)에서만 열립니다. 지금 접속한 IP: <b>{{ client_ip }}</b></span>
+  <table class="small" style="margin-top:6px">
+    {% for r in ips %}
+    <tr><td><code>{{ r.ip }}</code></td><td>{{ r.label or '' }}</td><td class="muted">{{ r.added_at[:10] }}</td>
+      <td><form class="inline" method="post" action="/settings/ip/{{ r.id }}/delete" onsubmit="return confirm('이 IP의 접속을 막을까요?')"><button class="ghost" type="submit">삭제</button></form></td></tr>
+    {% else %}<tr><td class="muted">등록된 IP가 없습니다.</td></tr>{% endfor %}
+  </table>
+  <form method="post" action="/settings/ip/add" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+    <input name="ip" placeholder="예: 203.0.113.25 또는 203.0.113.0/28" required>
+    <input name="label" placeholder="이름(예: 김OO 자리)">
+    <button type="submit">추가</button>
+  </form>
+  <p class="small muted">팀원은 이 페이지를 열면 403 화면에 자기 IP가 보입니다. 그 IP를 받아 여기에 추가하세요. 회사 공인 IP 대역을 알면 대역으로 넣는 편이 관리가 쉽습니다.</p>
+</div>
+
+<div class="card">
+  <b>감시 게시판</b> <span class="small muted">확인 시각: 평일 {{ run_times|join(' · ') }} (휴무일 제외)</span>
+  <table class="small" style="margin-top:6px">
+    <tr><th>게시판</th><th>상태</th><th>마지막 성공</th><th></th></tr>
+    {% for x in srcs %}
+    <tr>
+      <td>{{ x.src.name }} · {{ x.src.board }}{% if not x.src.verified %} <span class="badge" title="{{ x.src.note }}">파서 미검증</span>{% endif %}<div class="muted">{{ x.src.note }}</div></td>
+      <td class="nowrap">{% if not x.st.enabled %}<span class="muted">꺼짐</span>{% elif x.st.consecutive_failures and x.st.consecutive_failures >= 3 %}<span class="need">장애 {{ x.st.consecutive_failures }}회</span>{% elif x.st.consecutive_failures %}<span class="need">실패 {{ x.st.consecutive_failures }}회</span>{% elif x.st.last_success_at %}정상({{ x.st.last_count }}건){% else %}<span class="muted">대기</span>{% endif %}
+        {% if x.st.last_error %}<div class="need">{{ x.st.last_error }}</div>{% endif %}</td>
+      <td class="nowrap muted">{{ (x.st.last_success_at or '')[:16].replace('T',' ') }}</td>
+      <td><form class="inline" method="post" action="/settings/source/{{ x.src.id }}/toggle"><button class="ghost" type="submit">{{ '끄기' if x.st.enabled else '켜기' }}</button></form></td>
+    </tr>
+    {% endfor %}
+  </table>
+  <form method="post" action="/settings/run-now" style="margin-top:8px"><button type="submit">지금 한 번 수집</button></form>
+</div>
+</div>
+
+<div class="grid2">
+<div class="card">
+  <b>휴무일</b> <span class="small muted">이 날은 수집하지 않습니다. 초기값은 2026~2027 공휴일이며 정부 발표·회사 휴무와 다르면 고치세요.</span>
+  <form method="post" action="/settings/holiday/add" style="display:flex;gap:6px;margin:8px 0">
+    <input type="date" name="day" required><input name="name" placeholder="이름"><button type="submit">추가</button>
+  </form>
+  <div class="scroll" style="max-height:260px;overflow-y:auto">
+  <table class="small">{% for h in hols %}<tr><td class="nowrap">{{ h.day }}</td><td>{{ h.name or '' }}</td>
+    <td><form class="inline" method="post" action="/settings/holiday/{{ h.day }}/delete"><button class="ghost" type="submit">삭제</button></form></td></tr>{% endfor %}</table>
+  </div>
+</div>
+
+<div class="card">
+  <b>내려받기(CSV)</b>
+  <p class="small">현재: <b>{{ '켜짐' if export_on else '꺼짐' }}</b> — 사내 보안 정책상 기본은 꺼짐입니다. 켜면 <a href="/export.csv">/export.csv</a>로 공고 목록과 지원 여부를 엑셀용 CSV로 받을 수 있습니다.</p>
+  <form method="post" action="/settings/export/toggle"><button class="ghost" type="submit">{{ '끄기' if export_on else '켜기' }}</button></form>
+  <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+  <b>최근 수집 기록</b>
+  <table class="small">
+    <tr><th>시작</th><th>방식</th><th>성공/실패</th><th>새 글</th><th>변경</th><th>AI</th></tr>
+    {% for r in runs %}<tr><td class="nowrap">{{ r.started_at[5:16].replace('T',' ') }}</td><td>{{ r.trigger }}</td><td>{{ r.ok_sources }}/{{ r.failed_sources }}</td><td>{{ r.new_posts }}</td><td>{{ r.changed }}</td><td>{{ r.ai_calls }}</td></tr>{% else %}<tr><td class="muted">기록 없음</td></tr>{% endfor %}
+  </table>
+</div>
+</div>
+{% endblock %}

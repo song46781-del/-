@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}맞춤 설정 · LP 공고 알림{% endblock %}
+{% block body %}
+{% if msg %}<div class="banner warn">{{ msg }}</div>{% endif %}
+<div class="grid2">
+<div class="card">
+  <b>회사 프로필</b> <span class="small muted">적합도 판정에 쓰입니다. 비워 둔 항목은 '프로필 입력 필요'로 표시됩니다.</span>
+  <form method="post" action="/profile" style="margin-top:10px">
+    <div class="kv">
+      <div>회사명</div><div><input name="company_name" value="{{ profile.company_name or '' }}"></div>
+      <div>운용자산(AUM, 억원)</div><div><input name="aum_eok" value="{{ profile.aum_eok or '' }}" placeholder="예: 12000"></div>
+      <div>설립연도</div><div><input name="founded_year" value="{{ profile.founded_year or '' }}" placeholder="예: 2015"></div>
+      <div>운용 자산군</div><div class="small">{% for t in ASSET_TAGS if t != '미분류' %}<label style="margin-right:10px;white-space:nowrap"><input type="checkbox" name="asset_classes" value="{{ t }}" {{ 'checked' if t in (profile.asset_classes or []) }}> {{ t }}</label>{% endfor %}</div>
+      <div>해당 리그</div><div class="small">{% for l in LEAGUES %}<label style="margin-right:10px"><input type="checkbox" name="leagues" value="{{ l }}" {{ 'checked' if l in (profile.leagues or []) }}> {{ l }}</label>{% endfor %}</div>
+      <div>관심 키워드</div><div><input name="focus_keywords" value="{{ (profile.focus_keywords or [])|join(', ') }}" style="width:100%" placeholder="예: 반도체, AI, 인프라, 세컨더리"></div>
+      <div>메모</div><div><textarea name="notes" rows="2" style="width:100%">{{ profile.notes or '' }}</textarea></div>
+    </div>
+    <button type="submit" style="margin-top:8px">저장</button>
+  </form>
+</div>
+
+<div class="card">
+  <b>과거 지원 이력 — 엑셀에서 붙여넣기</b>
+  <p class="small muted" style="margin:4px 0">엑셀에서 아래 순서의 열을 선택해 복사(Ctrl+C) 후 붙여넣으세요(파일 업로드 없음). 첫 줄이 제목 줄이면 자동으로 건너뜁니다.<br>
+  <b>연도 · LP기관 · 사업명 · 자산군 · 결성규모(억) · 신청금액(억) · 도달 단계 · 결과 · 메모</b></p>
+  <form method="post" action="/profile/past/paste">
+    <textarea name="text" rows="6" style="width:100%" placeholder="2025&#9;국민연금&#9;국내 사모투자&#9;PE&#9;3000&#9;500&#9;숏리스트·PT&#9;탈락&#9;"></textarea>
+    <button type="submit">붙여넣은 내용 추가</button>
+  </form>
+  <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+  <b>한 건씩 추가</b>
+  <form method="post" action="/profile/past/add" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+    <input name="year" placeholder="연도" size="5">
+    <input name="lp_institution" placeholder="LP기관*" required size="12">
+    <input name="program_name" placeholder="사업명" size="16">
+    <select name="asset_class"><option value="">자산군</option>{% for t in ASSET_TAGS %}<option>{{ t }}</option>{% endfor %}</select>
+    <input name="fund_size_eok" placeholder="결성규모(억)" size="9">
+    <input name="requested_eok" placeholder="신청금액(억)" size="9">
+    <select name="stage_reached"><option value="">도달 단계</option>{% for s in STAGES %}<option>{{ s }}</option>{% endfor %}</select>
+    <select name="result"><option value="">결과</option><option>선정</option><option>탈락</option><option>진행중</option><option>지원 포기</option></select>
+    <input name="memo" placeholder="메모" size="14">
+    <button type="submit">추가</button>
+  </form>
+</div>
+</div>
+
+<div class="card scroll">
+  <b>입력된 지원 이력</b> <span class="small muted">{{ past|length }}건 · 같은 LP기관의 새 공고에 '과거 지원 이력'으로 표시됩니다.</span>
+  <table style="margin-top:6px">
+    <tr><th>연도</th><th>LP기관</th><th>사업명</th><th>자산군</th><th>결성규모(억)</th><th>신청(억)</th><th>도달 단계</th><th>결과</th><th>메모</th><th></th></tr>
+    {% for r in past %}
+    <tr><td>{{ r.year or '' }}</td><td>{{ r.lp_institution }}</td><td>{{ r.program_name or '' }}</td><td>{{ r.asset_class or '' }}</td>
+      <td>{{ '{:,.0f}'.format(r.fund_size_eok) if r.fund_size_eok is not none else '' }}</td>
+      <td>{{ '{:,.0f}'.format(r.requested_eok) if r.requested_eok is not none else '' }}</td>
+      <td>{{ r.stage_reached or '' }}</td><td>{{ r.result or '' }}</td><td class="small">{{ r.memo or '' }}</td>
+      <td><form class="inline" method="post" action="/profile/past/{{ r.id }}/delete" onsubmit="return confirm('삭제할까요?')"><button class="ghost" type="submit">삭제</button></form></td></tr>
+    {% else %}
+    <tr><td colspan="10" class="muted">아직 입력된 이력이 없습니다.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

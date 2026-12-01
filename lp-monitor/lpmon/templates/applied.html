@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import deadline_cell %}
+{% block title %}지원한 건 · LP 공고 알림{% endblock %}
+{% block body %}
+<p class="small muted">공고 상세에서 '지원함'을 체크한 사업입니다. 마감 후 30일이 지나도 결과 게시물이 없으면 '결과 미게시'로 표시합니다(지원사에만 메일로 통보하는 기관 등). 이 경우 진행 상태를 직접 입력하세요.</p>
+<div class="card scroll">
+<table>
+  <tr><th>기관</th><th>공고명</th><th>접수 마감</th><th>최근 게시 단계</th><th>알림 단계</th><th>우리 진행 상태</th><th>메모</th></tr>
+  {% for p in rows %}
+  <tr>
+    <td class="nowrap">{{ p.institution }}</td>
+    <td><a href="/program/{{ p.id }}">{{ p.title }}</a></td>
+    <td>{{ deadline_cell(p) }}</td>
+    <td class="small">{{ p.latest_stage or '-' }}{% if p.stale %}<br><span class="need">결과 미게시 — 수동 확인</span>{% endif %}</td>
+    <td class="small">{{ p.alert_stages|join(', ') if p.alert_stages else '전체 단계' }}</td>
+    <td class="small">{{ p.our_status or '-' }}</td>
+    <td class="small">{{ p.memo or '' }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="7" class="muted">아직 '지원함'으로 표시한 공고가 없습니다.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}
