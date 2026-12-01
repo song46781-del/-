@@ -1,0 +1,22 @@
+{% macro level_badge(lv) -%}
+{% set cls = {'적합': 'fit', '일부 충족': 'partial', '원문 확인 필요': 'check', '요건 미달 의심': 'fail'} %}
+{% if lv %}<span class="badge lv-{{ cls.get(lv, 'check') }}">{{ lv }}</span>{% else %}<span class="muted small">-</span>{% endif %}
+{%- endmacro %}
+
+{% macro deadline_cell(p) -%}
+{% if p.deadline %}
+  <span class="nowrap">{{ p.deadline }}</span>
+  {% if p.dday is not none %}<br><span class="dday {{ 'soon' if 0 <= p.dday <= 7 else '' }}">{% if p.dday > 0 %}D-{{ p.dday }}{% elif p.dday == 0 %}오늘 마감{% else %}마감{% endif %}</span>{% endif %}
+{% elif p.kind in ['위탁운용사 모집', '출자사업·GP 선정', '정정·연장·취소', '확인 필요'] %}
+  <span class="need">원문 확인 필요</span>
+{% else %}<span class="muted">-</span>{% endif %}
+{%- endmacro %}
+
+{% macro origin_link(post, label) -%}
+{% if post.params %}
+<form class="inline" method="post" action="{{ post.params.url }}" target="_blank" rel="noopener">
+  {% for k, v in post.params.data.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <button class="ghost" type="submit">{{ label }}</button>
+</form>
+{% else %}<a href="{{ post.url }}" target="_blank" rel="noopener">{{ label }}</a>{% endif %}
+{%- endmacro %}

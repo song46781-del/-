@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_macros.html" import level_badge, deadline_cell %}
+{% block body %}
+<div class="grid2">
+<div class="card">
+  <div style="display:flex;justify-content:space-between;align-items:center">
+    <b>최근 알림</b>
+    <span><a href="/alerts" class="small">전체 보기</a> · <a href="#" class="small" onclick="markSeen();return false">모두 확인함</a></span>
+  </div>
+  <table class="small">
+  {% for a in alerts %}
+    <tr data-created="{{ a.created_at }}"><td class="nowrap muted">{{ a.created_at[5:16].replace('T',' ') }}</td>
+      <td class="nowrap"><span class="badge">{{ a.alert_type }}</span></td>
+      <td>{% if a.program_id %}<a href="/program/{{ a.program_id }}">{{ a.message }}</a>{% else %}{{ a.message }}{% endif %}</td></tr>
+  {% else %}
+    <tr><td class="muted">아직 알림이 없습니다. 첫 수집은 기존 글을 쌓기만 하고 알림을 보내지 않습니다(기준선).</td></tr>
+  {% endfor %}
+  </table>
+</div>
+<div class="card small">
+  <b>읽는 법</b>
+  <ul style="margin:6px 0 0 18px;padding:0">
+    <li><b>최초 공고</b>: 위탁운용사 모집 + 출자사업·GP 선정. 같은 사업의 금투협·기관 게시는 한 줄로 묶습니다.</li>
+    <li><b>적합도</b>: {{ level_badge('적합') }} {{ level_badge('일부 충족') }} {{ level_badge('원문 확인 필요') }} {{ level_badge('요건 미달 의심') }} — 숨기지 않고 표시만 합니다. <a href="/profile">맞춤 설정</a>을 입력해야 나옵니다.</li>
+    <li><span class="need">원문 확인 필요</span>: 첨부파일에만 있거나 본문에서 찾지 못한 값(추정하지 않음).</li>
+    <li>확인 시각: 평일 08:30 · 13:00 · 15:00 · 17:20 (공휴일 제외).</li>
+  </ul>
+</div>
+</div>
+
+<div class="tabs">
+{% for key, v in TABS.items() %}
+  <a href="/?tab={{ key }}" class="{{ 'on' if tab == key else '' }}">{{ v[0] }} <span class="small">{{ counts[key] }}</span></a>
+{% endfor %}
+</div>
+
+<form class="filters" method="get">
+  <input type="hidden" name="tab" value="{{ tab }}">
+  <select name="tag"><option value="">자산군 전체</option>{% for t in ASSET_TAGS %}<option {{ 'selected' if t == tag }}>{{ t }}</option>{% endfor %}</select>
+  <select name="level"><option value="">적합도 전체</option>{% for l in LEVELS %}<option {{ 'selected' if l == level }}>{{ l }}</option>{% endfor %}</select>
+  <select name="inst"><option value="">기관 전체</option>{% for i in insts %}<option {{ 'selected' if i == inst }}>{{ i }}</option>{% endfor %}</select>
+  <input name="q" value="{{ q }}" placeholder="공고명 검색">
+  <label class="small"><input type="checkbox" name="open_only" value="1" {{ 'checked' if open_only }}> 마감 전·미확인만</label>
+  <select name="sort">
+    <option value="posted" {{ 'selected' if sort == 'posted' }}>최근 게시순</option>
+    <option value="deadline" {{ 'selected' if sort == 'deadline' }}>마감 임박순</option>
+    <option value="fit" {{ 'selected' if sort == 'fit' }}>적합도순</option>
+  </select>
+  <button type="submit">적용</button>
+</form>
+
+<div class="card scroll">
+<table>
+  <tr><th>적합도</th><th>기관</th><th>공고명</th><th>유형·자산군</th><th>게시일</th><th>접수 마감</th><th>설명회</th><th>진행</th><th>출처</th></tr>
+  {% for p in rows %}
+  <tr>
+    <td>{{ level_badge(p.level) }}</td>
+    <td class="nowrap">{{ p.institution }}</td>
+    <td><a href="/program/{{ p.id }}">{{ p.title }}</a>
+      {% if p.applied %} <span class="badge">지원함</span>{% endif %}
+      {% if p.uncertain_link %} <span class="badge" title="다른 게시물과 '추정'으로 묶였습니다">묶음 확인</span>{% endif %}
+      {% if p.review_reasons and p.kind == '확인 필요' %}<div class="small muted">{{ p.review_reasons|join(' · ') }}</div>{% endif %}
+    </td>
+    <td><span class="small">{{ p.kind }}</span><br>{% for t in p.asset_tags %}<span class="tag">{{ t }}</span>{% endfor %}</td>
+    <td class="nowrap small">{{ p.first_posted or '' }}</td>
+    <td>{{ deadline_cell(p) }}</td>
+    <td class="small">{% if p.event_at %}{{ p.event_at }}{% if p.event_apply_deadline %}<br><span class="muted">신청 ~{{ p.event_apply_deadline }}</span>{% endif %}{% endif %}</td>
+    <td class="small nowrap">{{ p.latest_stage or '' }}</td>
+    <td class="small">{{ p.sources|length }}곳</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="9" class="muted">해당하는 공고가 없습니다.</td></tr>
+  {% endfor %}
+</table>
+</div>
+{% endblock %}

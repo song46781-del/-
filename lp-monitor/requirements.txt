@@ -1,0 +1,12 @@
+fastapi>=0.115
+uvicorn>=0.30
+jinja2>=3.1
+python-multipart>=0.0.9
+requests>=2.31
+beautifulsoup4>=4.12
+lxml>=5.0
+# 선택: AI 요건 추출(ANTHROPIC_API_KEY가 있을 때만 사용)
+anthropic>=2.15
+# 테스트
+pytest>=8.0
+httpx>=0.27
